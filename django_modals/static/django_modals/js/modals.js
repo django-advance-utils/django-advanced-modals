@@ -230,6 +230,7 @@ if (typeof django_modal == 'undefined') {
 
         function create_modal(modal_html) {
             var modal_container
+            release_post_holds();
             open_modals += 1;
             modals.push({id: active_modal_container_id()})
             if (modal_html !== "") {
@@ -381,8 +382,10 @@ if (typeof django_modal == 'undefined') {
             })
         }
 
+        // 'body' and 'commands' come after the server has answered, and 'timeout' and 'network' may:
+        // in each the form may well have been saved, so they never suggest sending it again.
         function post_failed_message(response, reason) {
-            if (reason === 'commands') {
+            if (reason === 'commands' || reason === 'body') {
                 return 'The form was sent, but its answer could not be shown. Refresh the page to see where it stands.';
             }
             if (reason === 'status' && response && response.status === 413) {
@@ -392,9 +395,51 @@ if (typeof django_modal == 'undefined') {
                 return 'The server could not take the form (error ' + response.status + '). Please try again.';
             }
             if (reason === 'timeout') {
-                return 'The form took too long to send. Please try again.';
+                return 'No answer came in time, so the form may or may not have been saved. ' +
+                    'Refresh the page to see where it stands.';
             }
-            return 'The form could not be sent. Please try again.';
+            return 'The connection was lost, so the form may or may not have been saved. ' +
+                'Refresh the page to see where it stands.';
+        }
+
+        function set_held(controls, held) {
+            controls.prop('disabled', held);
+            // A toggle refuses clicks while its checkbox is disabled, but only greys out once told.
+            controls.filter(function () {
+                return $(this).data('bs.toggle') !== undefined;
+            }).bootstrapToggle('update', true);
+        }
+
+        function set_editors_held(modal_element, held) {
+            // Disabling a TinyMCE editor's textarea leaves the editor itself editable.
+            if (typeof (tinymce) == 'undefined') return [];
+            var editors = (tinymce.get && tinymce.get()) || tinymce.editors || [];
+            var changed = [];
+            for (var i = 0; i < editors.length; i++) {
+                var editor = editors[i];
+                if (!modal_element.contains(editor.getElement())) continue;
+                if (editor.mode && editor.mode.set) {
+                    if (held && editor.mode.get() === 'readonly') continue;
+                    editor.mode.set(held ? 'readonly' : 'design');
+                } else {
+                    if (held && editor.readonly) continue;
+                    editor.setMode(held ? 'readonly' : 'design');
+                }
+                changed.push(editor);
+            }
+            return changed;
+        }
+
+        // Holds still standing. A hold's job is over once its post is answered, whatever the answer:
+        // the error path releases its own, and a modal going on top (a message, a confirm, any
+        // modal_html) releases them all in create_modal. Left held under that modal, the form would
+        // be refreshed when it closed with every field disabled, so posted empty and redrawn blank.
+        var post_holds = [];
+
+        function release_post_holds() {
+            while (post_holds.length > 0) {
+                post_holds.pop().release();
+            }
         }
 
         // A form with a progress bar is posted while it is held, so the page goes on drawing the
@@ -402,23 +447,50 @@ if (typeof django_modal == 'undefined') {
         // was for). Every field is held, not only the buttons: the post carries what was on screen
         // at the click, and a change made during the upload would be dropped without a word. If the
         // post fails the form is given back with the reason under the bar; otherwise the response
-        // redraws the modal, closes it or leaves the page.
+        // redraws the modal, closes it, leaves the page or puts a modal on top (see post_holds).
         function hold_modal_while_posting(modalDiv, options) {
+            // Only the top modal can post, so any hold still standing has had its answer: one
+            // whose modal was redrawn or closed holds nothing on the page.
+            release_post_holds();
             var controls = modalDiv.find(':input:not(:disabled)');
             // The modal's own bar: every progress bar has the same id, and one may be on the page
             // or on a modal underneath.
             var bar = modalDiv.find(options.progress.selector);
             modalDiv.find('.modal-post-failed').remove();
-            controls.prop('disabled', true);
+            set_held(controls, true);
+            var editors = set_editors_held(modalDiv[0], true);
             bar.addClass('progress-bar-striped progress-bar-animated');
+            var hold = {
+                released: false,
+                release: function () {
+                    if (hold.released) return;
+                    hold.released = true;
+                    set_held(controls, false);
+                    for (var i = 0; i < editors.length; i++) {
+                        if (editors[i].mode && editors[i].mode.set) {
+                            editors[i].mode.set('design');
+                        } else {
+                            editors[i].setMode('design');
+                        }
+                    }
+                    bar.removeClass('progress-bar-striped progress-bar-animated');
+                }
+            };
+            post_holds.push(hold);
             var on_error = options.error;
             return $.extend({}, options, {
                 error: function (response, reason) {
-                    controls.prop('disabled', false);
-                    bar.removeClass('progress-bar-striped progress-bar-animated').css('width', '0%').text('');
-                    $('<div class="modal-post-failed text-danger mt-1"></div>')
-                        .text(post_failed_message(response, reason))
-                        .insertAfter(bar.closest('.progress'));
+                    hold.release();
+                    bar.css('width', '0%').text('');
+                    var message = $('<div class="modal-post-failed text-danger mt-1"></div>')
+                        .text(post_failed_message(response, reason));
+                    // A form may ask for a progress bar without drawing one; the reason still shows.
+                    var progress = bar.closest('.progress');
+                    if (progress.length > 0) {
+                        message.insertAfter(progress);
+                    } else {
+                        message.appendTo(modalDiv.find('.modal-body').first());
+                    }
                     if (on_error) on_error(response, reason);
                 }
             });
