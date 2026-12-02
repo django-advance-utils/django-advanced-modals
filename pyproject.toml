@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "django-advanced-modals"
-version = "1.0.7"
+version = "1.0.8"
 authors = [{name = "Ian Jones", email = "ian@cobi.co.uk"}]
 maintainers = [{name = "Thomas Turner"}]
 description = "Django app to implement Bootstrap nested modals"
@@ -17,7 +17,7 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 dependencies = [
-    "ajax-advanced-helpers>=1.0.0",
+    "ajax-advanced-helpers>=2.0.2",
     "django-advanced-menus>=1.0.0",
     "django-crispy-forms",
     "make-html",
