@@ -381,20 +381,44 @@ if (typeof django_modal == 'undefined') {
             })
         }
 
-        // A form with a progress bar is posted while its buttons are held, so the page goes on
-        // drawing the bar and a second click cannot submit the form again (which is what posting
-        // synchronously was for). The buttons are given back if the post fails; otherwise the
-        // response redraws the modal, closes it or leaves the page.
+        function post_failed_message(response, reason) {
+            if (reason === 'commands') {
+                return 'The form was sent, but its answer could not be shown. Refresh the page to see where it stands.';
+            }
+            if (reason === 'status' && response && response.status === 413) {
+                return 'The file is too large to upload.';
+            }
+            if (reason === 'status' && response) {
+                return 'The server could not take the form (error ' + response.status + '). Please try again.';
+            }
+            if (reason === 'timeout') {
+                return 'The form took too long to send. Please try again.';
+            }
+            return 'The form could not be sent. Please try again.';
+        }
+
+        // A form with a progress bar is posted while it is held, so the page goes on drawing the
+        // bar and a second click cannot submit the form again (which is what posting synchronously
+        // was for). Every field is held, not only the buttons: the post carries what was on screen
+        // at the click, and a change made during the upload would be dropped without a word. If the
+        // post fails the form is given back with the reason under the bar; otherwise the response
+        // redraws the modal, closes it or leaves the page.
         function hold_modal_while_posting(modalDiv, options) {
-            var buttons = modalDiv.find('button:not(:disabled)');
-            var bar = $(options.progress.selector);
-            buttons.prop('disabled', true);
+            var controls = modalDiv.find(':input:not(:disabled)');
+            // The modal's own bar: every progress bar has the same id, and one may be on the page
+            // or on a modal underneath.
+            var bar = modalDiv.find(options.progress.selector);
+            modalDiv.find('.modal-post-failed').remove();
+            controls.prop('disabled', true);
             bar.addClass('progress-bar-striped progress-bar-animated');
             var on_error = options.error;
             return $.extend({}, options, {
                 error: function (response, reason) {
-                    buttons.prop('disabled', false);
+                    controls.prop('disabled', false);
                     bar.removeClass('progress-bar-striped progress-bar-animated').css('width', '0%').text('');
+                    $('<div class="modal-post-failed text-danger mt-1"></div>')
+                        .text(post_failed_message(response, reason))
+                        .insertAfter(bar.closest('.progress'));
                     if (on_error) on_error(response, reason);
                 }
             });
@@ -404,16 +428,12 @@ if (typeof django_modal == 'undefined') {
             options = (options === undefined) ? {} :  options;
             // Posted synchronously so a second click cannot submit the form again. That freezes the
             // page until the response, and a synchronous request reports no upload progress, so a
-            // form with a progress bar is posted asynchronously and holds its buttons instead.
-            var show_progress = options.progress !== undefined;
-            options['sync'] = !show_progress;
+            // form with a progress bar is posted asynchronously and held instead (single form only:
+            // a modal of several forms is posted as JSON, and as before).
+            options['sync'] = true;
             var timeout = django_modal.timeout;
             if (typeof (options["post_timeout"]) != 'undefined') {
                 timeout = options["post_timeout"];
-            } else if (show_progress) {
-                // The default timeout is 4 seconds, which a large upload outlasts. A synchronous
-                // request was never timed out, so neither is this one.
-                timeout = 0;
             }
             var params
             var property
@@ -460,7 +480,14 @@ if (typeof django_modal == 'undefined') {
                 for (property in params) {
                     data.append(property, params[property])
                 }
-                if (show_progress) {
+                if (options.progress !== undefined) {
+                    options['sync'] = false;
+                    if (typeof (options["post_timeout"]) == 'undefined') {
+                        // The default timeout is 4 seconds, which a large upload outlasts. A
+                        // synchronous request was never timed out, so neither is this one.
+                        timeout = 0;
+                    }
+                    // After the FormData is built, so it carries what was on screen at the click.
                     options = hold_modal_while_posting(modalDiv, options);
                 }
                 ajax_helpers.post_data(modal_url, data, timeout, options)
