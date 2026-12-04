@@ -11,7 +11,11 @@
 if (typeof django_modal == 'undefined') {
     var django_modal = function () {
         var window_width = 1022;
-        var timeout = 4000;
+        // How long show_modal waits for a modal before giving up on it. It guards against a request that never
+        // comes back; it is not a budget. At 4 seconds a modal that was merely slow to draw was abandoned while the
+        // server was still drawing it. An asynchronous post that takes the default waits as long. A page can still
+        // set django_modal.timeout.
+        var timeout = 30000;
         var open_modals = 0;
         var modals = []
         var process_lock = false;
@@ -379,7 +383,62 @@ if (typeof django_modal == 'undefined') {
                 timeout: django_modal.timeout,
             }).done(function (response) {
                 create_modal(response);
+            }).fail(function (jqXHR, textStatus) {
+                show_modal_failed(ajax_url, jqXHR, textStatus);
             })
+        }
+
+        // Set as the page starts to unload: a request still in flight then fails with no status, and that is the
+        // user leaving, not something to tell them about. A page that asks before it is left may be stayed on, so
+        // the flag lapses if the page is still here a second later.
+        var unloading = false;
+        window.addEventListener('beforeunload', function () {
+            unloading = true;
+            window.setTimeout(function () {
+                unloading = false;
+            }, 1000);
+        });
+
+        // show_modal's request failed: an error status, no answer within django_modal.timeout, or no connection.
+        // show_modal marked the page busy for the request, and since ajax_helpers stopped listening to jQuery's
+        // ajaxError nothing else clears that, so every later show_modal on the page returned at its busy check
+        // with no request and no message. The page is freed first, then the user is told: without it the click
+        // looks as if it never registered.
+        function show_modal_failed(url, jqXHR, textStatus) {
+            ajax_helpers.set_ajax_busy(false, true);
+            if (unloading || textStatus === 'abort') {
+                return;
+            }
+            console.error('django_modal: ' + url + ' failed to open: ' + (jqXHR.status || textStatus));
+            var message;
+            if (textStatus === 'timeout') {
+                message = 'This took too long to open. Please try again.';
+            } else if (jqXHR.status >= 400) {
+                message = 'Something went wrong opening this (error ' + jqXHR.status + '). Please try again.';
+            } else if (jqXHR.status) {
+                message = 'Something went wrong opening this. Please try again.';
+            } else {
+                message = 'The server could not be reached. Check your connection and try again.';
+            }
+            create_modal(error_modal_html(message));
+            // Closing it must not refresh a modal underneath: nothing was chosen in it.
+            modals[modals.length - 1].no_refresh = true;
+        }
+
+        // The markup AjaxMessagesMixin.error_message draws (django_modals/message.html), built here because the
+        // server is what did not answer. `message` is one of show_modal_failed's own sentences, never a response.
+        function error_modal_html(message) {
+            return '<div class="modal show fade" tabindex="-1" role="dialog" aria-hidden="true" ' +
+                'data-backdrop="static" data-keyboard="false">' +
+                '<div class="modal-dialog modal-md" role="document"><div class="modal-content">' +
+                '<div class="modal-header"><div class="modal-title">Error</div></div>' +
+                '<div class="modal-body"><div class="d-flex">' +
+                '<div class="align-self-center px-4 text-danger"><i class="fas fa-exclamation-circle fa-2x"></i></div>' +
+                '<div class="d-inline-block">' + message + '</div></div>' +
+                '<div class="form-buttons text-center"><div class="btn-group">' +
+                '<button onclick=\'django_modal.process_commands_lock([{"function": "close"}])\' ' +
+                'class="btn btn-success" type="button">OK</button>' +
+                '</div></div></div></div></div></div>';
         }
 
         // 'body' and 'commands' come after the server has answered, and 'timeout' and 'network' may:
