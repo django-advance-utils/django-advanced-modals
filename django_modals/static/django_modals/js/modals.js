@@ -614,7 +614,7 @@ if (typeof django_modal == 'undefined') {
                 if (options.progress !== undefined) {
                     options['sync'] = false;
                     if (typeof (options["post_timeout"]) == 'undefined') {
-                        // The default timeout is 4 seconds, which a large upload outlasts. A
+                        // The default timeout, which a large upload can outlast. A
                         // synchronous request was never timed out, so neither is this one.
                         timeout = 0;
                     }
