@@ -7,6 +7,9 @@ raised ``TypeError: FieldEx.render() missing 1 required positional argument: 'co
 These run under whichever crispy-forms is installed; run them under both.
 """
 
+from unittest import skipIf
+
+import django
 from crispy_forms.layout import Layout
 from crispy_forms.utils import render_crispy_form
 from django import forms
@@ -132,12 +135,31 @@ class ANewObjectTakesNoKeyFromTheSlug(SimpleTestCase):
         return modal.object
 
     def test_the_models_key_is_not_taken(self):
-        for key in ('id', 'pk'):
-            with self.subTest(key=key):
-                user = self.made_from(User, **{key: '7', 'username': 'someone'})
+        user = self.made_from(User, id='7', username='someone')
 
-                self.assertIsNone(user.pk)
-                self.assertEqual('someone', user.username)
+        self.assertIsNone(user.pk)
+        self.assertEqual('someone', user.username)
+
+    def test_pk_is_not_taken_either(self):
+        # A slug naming ``pk`` opens the edit branch, so no request reaches here with one. The guard is for a
+        # subclass that changes how the branch is chosen.
+        user = self.made_from(User, pk='7', username='someone')
+
+        self.assertIsNone(user.pk)
+
+    @isolate_apps('django_modals')
+    def test_a_foreign_key_is_still_taken(self):
+        class Parent(models.Model):
+            class Meta:
+                app_label = 'django_modals'
+
+        class Note(models.Model):
+            parent = models.ForeignKey(Parent, on_delete=models.CASCADE)
+
+            class Meta:
+                app_label = 'django_modals'
+
+        self.assertEqual('5', self.made_from(Note, parent_id='5').parent_id)
 
     @isolate_apps('django_modals')
     def test_no_key_of_a_multi_table_child_or_of_its_parents_is_taken(self):
@@ -169,3 +191,54 @@ class ANewObjectTakesNoKeyFromTheSlug(SimpleTestCase):
                     {name: getattr(grand_child, name) for name in keys},
                 )
                 self.assertEqual(('one', 'red'), (grand_child.name, grand_child.colour))
+
+    @isolate_apps('django_modals')
+    def test_no_link_to_a_parent_is_taken_when_it_is_not_the_key(self):
+        class Parent(models.Model):
+            name = models.CharField(max_length=20)
+
+            class Meta:
+                app_label = 'django_modals'
+
+        class OwnKeyChild(Parent):
+            own = models.AutoField(primary_key=True)
+
+            class Meta:
+                app_label = 'django_modals'
+
+        class Other(models.Model):
+            other_id = models.AutoField(primary_key=True)
+
+            class Meta:
+                app_label = 'django_modals'
+
+        class TwoParents(Parent, Other):
+            class Meta:
+                app_label = 'django_modals'
+
+        for model, key in ((OwnKeyChild, 'parent_ptr_id'), (TwoParents, 'other_ptr_id')):
+            with self.subTest(model=model.__name__, key=key):
+                made = self.made_from(model, **{key: '7', 'name': 'one'})
+
+                self.assertIsNone(getattr(made, key))
+                self.assertEqual('one', made.name)
+
+    @skipIf(django.VERSION < (5, 2), 'composite primary keys are new in Django 5.2')
+    @isolate_apps('django_modals')
+    def test_a_whole_composite_key_is_not_taken_and_a_part_still_is(self):
+        class OrderLine(models.Model):
+            pk = models.CompositePrimaryKey('order_no', 'line_no')
+            order_no = models.IntegerField()
+            line_no = models.IntegerField()
+            text = models.CharField(max_length=20)
+
+            class Meta:
+                app_label = 'django_modals'
+
+        line = self.made_from(OrderLine, order_no='7', line_no='1', text='x')
+
+        self.assertEqual((None, None, 'x'), (line.order_no, line.line_no, line.text))
+
+        line = self.made_from(OrderLine, order_no='7', text='x')
+
+        self.assertEqual(('7', None, 'x'), (line.order_no, line.line_no, line.text))

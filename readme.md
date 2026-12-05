@@ -191,6 +191,18 @@ section-help         →  {'section': 'help'}      arbitrary key-value
 
 In the URL conf, use `<slug:slug>` for standard slugs or `<str:slug>` when values contain uppercase or special characters.
 
+On an add (no `pk` in the slug), `ModelFormModal` sets each slug value on the new object, so an add url can hand
+it its parent: `company_id-5`. A value that would set the primary key is ignored: the key's name or attribute name,
+the key or link of any model it inherits from, or every part of a composite key at once (one part alone is still
+set). Such a value names an existing row, and setting it made the save update that row rather than add one. Up to
+1.0.9 it was set like any other value.
+
+So a model whose key is a value the caller means to give, such as a `OneToOneField(primary_key=True)`, a natural
+key, or a UUID key with no default, no longer gets it from the slug, and the save fails for want of it. On SQLite
+an integer one is numbered by the database instead, so a one-to-one key then links the new row to whichever row has
+that number. Set such a key yourself, once you have checked that no row has it, for example on `form.instance` in
+`form_valid` before saving. Each value skipped is logged at debug level by `django_modals.modals.form_modals`.
+
 ```python
 urlpatterns = [
     path('modal/person/<slug:slug>/', PersonModal.as_view(), name='person_modal'),

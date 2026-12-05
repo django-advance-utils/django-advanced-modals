@@ -1,6 +1,8 @@
 import base64
 import inspect
+import logging
 
+from django.db import models
 from django.forms.fields import Field
 from django.forms.models import modelform_factory, fields_for_model
 from django.http import HttpResponse, JsonResponse, HttpRequest
@@ -13,6 +15,11 @@ from django.views.generic.edit import BaseFormView
 from django_modals import processes
 from django_modals.forms import ModelCrispyForm, ProcessFormFields
 from django_modals.modals.modals import BaseModalMixin
+
+logger = logging.getLogger(__name__)
+
+# Django 5.2 and later
+CompositePrimaryKey = getattr(models, 'CompositePrimaryKey', None)
 
 
 class FormModalMixin(BaseModalMixin):
@@ -216,13 +223,23 @@ class ModelFormModal(SingleObjectMixin, FormModal):
         return query
 
     @staticmethod
-    def primary_key_names(model):
-        """Every name that sets a model's primary key: ``pk``, and the name and attribute name of the key of the model
-        and of each model it inherits from, with each link to a parent (a multi-table child's key is that link)."""
+    def primary_key_names(model, slug=()):
+        """Every name in ``slug`` that would set a model's primary key, or a parent's.
+
+        That is ``pk``, and the name and attribute name of the key of the model and of each model it inherits from,
+        with each link to a parent (a multi-table child's key is usually that link). A composite key's parts count
+        only when the slug names all of them, as only then does it name a row: one part alone, such as the order a
+        new order line belongs to, is still set.
+        """
         names = {'pk'}
         for each in (model, *model._meta.get_parent_list()):
-            keys = [each._meta.pk, *(link for link in each._meta.parents.values() if link is not None)]
-            names.update(name for key in keys for name in (key.name, key.attname))
+            key = each._meta.pk
+            if CompositePrimaryKey is not None and isinstance(key, CompositePrimaryKey):
+                parts = [(part.name, part.attname) for part in key.fields]
+                if all(name in slug or attname in slug for name, attname in parts):
+                    names.update(name for part in parts for name in part)
+            fields = [key, *(link for link in each._meta.parents.values() if link is not None)]
+            names.update(name for field in fields for name in (field.name, field.attname))
         return names
 
     def process_slug_kwargs(self):
@@ -249,11 +266,13 @@ class ModelFormModal(SingleObjectMixin, FormModal):
             field_dict = {}
             for f in fields:
                 field_dict[f.name.lower()] = f
-            key_names = self.primary_key_names(self.model)
+            key_names = self.primary_key_names(self.model, self.slug)
             for i in self.slug:
                 if i in key_names:
                     # A new object takes no key from the slug: one naming an existing row would make the save
                     # update that row rather than add one.
+                    logger.debug('%s: the slug value %r sets a primary key, so a new object does not take it',
+                                 type(self).__name__, i)
                     continue
                 if i in field_dict and field_dict[i].many_to_many:
                     self.initial[i] = [self.slug[i]]
