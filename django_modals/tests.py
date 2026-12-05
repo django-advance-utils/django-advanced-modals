@@ -10,11 +10,15 @@ These run under whichever crispy-forms is installed; run them under both.
 from crispy_forms.layout import Layout
 from crispy_forms.utils import render_crispy_form
 from django import forms
-from django.test import SimpleTestCase
+from django.contrib.auth.models import AnonymousUser, User
+from django.db import models
+from django.test import RequestFactory, SimpleTestCase
+from django.test.utils import isolate_apps
 from django.utils.safestring import mark_safe
 
 from django_modals.fields import FieldEx, FieldNoLabel, Flex, Label, MultiFieldRow
 from django_modals.form_helpers import RegularHelper
+from django_modals.modals import ModelFormModal
 from django_modals.widgets.jquery_datepicker import DatePicker
 from django_modals.widgets.month_picker import MonthPicker
 
@@ -110,3 +114,58 @@ class PrependedAndAppendedTextIsEscapedUnlessMarkedSafe(SimpleTestCase):
                 html = rendered(FieldEx('price', appended_text=widget.crispy_kwargs['appended_text']))
 
                 self.assertIn(self.ICON, html)
+
+
+class ANewObjectTakesNoKeyFromTheSlug(SimpleTestCase):
+    """A modal opened without a ``pk`` makes a new object and sets each slug value on it. A value for its primary
+    key would make the save update that row rather than add one, so no key is taken from the slug."""
+
+    @staticmethod
+    def made_from(model, **slug):
+        modal = ModelFormModal()
+        modal.model = model
+        modal.slug = slug
+        modal.kwargs = {}
+        modal.request = RequestFactory().get('/')
+        modal.request.user = AnonymousUser()
+        modal.process_slug_kwargs()
+        return modal.object
+
+    def test_the_models_key_is_not_taken(self):
+        for key in ('id', 'pk'):
+            with self.subTest(key=key):
+                user = self.made_from(User, **{key: '7', 'username': 'someone'})
+
+                self.assertIsNone(user.pk)
+                self.assertEqual('someone', user.username)
+
+    @isolate_apps('django_modals')
+    def test_no_key_of_a_multi_table_child_or_of_its_parents_is_taken(self):
+        class Parent(models.Model):
+            name = models.CharField(max_length=20)
+
+            class Meta:
+                app_label = 'django_modals'
+
+        class Child(Parent):
+            size = models.IntegerField(null=True)
+
+            class Meta:
+                app_label = 'django_modals'
+
+        class GrandChild(Child):
+            colour = models.CharField(max_length=20)
+
+            class Meta:
+                app_label = 'django_modals'
+
+        keys = {'id': '7', 'parent_ptr_id': '7', 'child_ptr_id': '7'}
+        for key, value in keys.items():
+            with self.subTest(key=key):
+                grand_child = self.made_from(GrandChild, **{key: value, 'name': 'one', 'colour': 'red'})
+
+                self.assertEqual(
+                    {'id': None, 'parent_ptr_id': None, 'child_ptr_id': None},
+                    {name: getattr(grand_child, name) for name in keys},
+                )
+                self.assertEqual(('one', 'red'), (grand_child.name, grand_child.colour))
