@@ -285,8 +285,8 @@ class ModelFormModal(SingleObjectMixin, FormModal):
                 if i in key_names:
                     # A new object takes no key from the slug: one naming an existing row would make the save
                     # update that row rather than add one. A key that is one of the form's fields still shows the
-                    # value, and the form checks that no row has it. A composite key's parts are not shown, as a
-                    # form does not check those.
+                    # value, and the form checks that no row has it. The parts of a whole composite key are not
+                    # shown, as a form does not check a composite key.
                     logger.debug("%s: the slug's %r would set a primary key, so a new object does not take it",
                                  type(self).__name__, i)
                     if i not in composite_parts:

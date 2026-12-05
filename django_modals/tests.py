@@ -15,8 +15,8 @@ from crispy_forms.utils import render_crispy_form
 from django import forms
 from django.contrib.auth.models import AnonymousUser, User
 from django.db import models
-from django.test import RequestFactory, SimpleTestCase
 from django.forms import modelform_factory
+from django.test import RequestFactory, SimpleTestCase
 from django.test.utils import isolate_apps
 from django.utils.safestring import mark_safe
 

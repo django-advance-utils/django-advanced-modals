@@ -198,7 +198,8 @@ set). Such a value can name an existing row, and setting it made the save update
 to 1.0.9 it was set like any other value.
 
 A key that is one of the form's fields still shows the slug's value, as the field's initial value, and the form
-checks that no row has it already. A composite key's parts are not shown, as a form does not check those.
+checks that no row has it already. The parts of a composite key the slug names whole are not shown either, as a
+form does not check a composite key; one part alone is set, as above.
 
 So a model whose key is a value the caller means to give, such as a `OneToOneField(primary_key=True)`, a natural
 key, or a UUID key with no default, and that is not one of the form's fields, no longer gets it from the slug. What
