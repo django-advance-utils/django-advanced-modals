@@ -1,6 +1,8 @@
 import base64
 import inspect
+import logging
 
+from django.db import models
 from django.forms.fields import Field
 from django.forms.models import modelform_factory, fields_for_model
 from django.http import HttpResponse, JsonResponse, HttpRequest
@@ -13,6 +15,11 @@ from django.views.generic.edit import BaseFormView
 from django_modals import processes
 from django_modals.forms import ModelCrispyForm, ProcessFormFields
 from django_modals.modals.modals import BaseModalMixin
+
+logger = logging.getLogger(__name__)
+
+# Django 5.2 and later
+CompositePrimaryKey = getattr(models, 'CompositePrimaryKey', None)
 
 
 class FormModalMixin(BaseModalMixin):
@@ -215,6 +222,37 @@ class ModelFormModal(SingleObjectMixin, FormModal):
             return self.model.query_filter(query, self.request, modal=self)
         return query
 
+    @staticmethod
+    def primary_key_names(model, slug=()):
+        """Every name that would set a model's primary key, or a parent's; a composite key's parts only when ``slug``
+        names all of them.
+
+        That is ``pk``, and the name and attribute name of the key of the model and of each model it inherits from,
+        with each link to a parent (a multi-table child's key is usually that link). A composite key's parts count
+        only when the slug names all of them, as only then does it name a row: one part alone, such as the order a
+        new order line belongs to, is still set.
+        """
+        names = {'pk'}
+        for each in (model, *model._meta.get_parent_list()):
+            key = each._meta.pk
+            if CompositePrimaryKey is not None and isinstance(key, CompositePrimaryKey):
+                parts = [(part.name, part.attname) for part in key.fields]
+                if all(name in slug or attname in slug for name, attname in parts):
+                    names.update(name for part in parts for name in part)
+            fields = [key, *(link for link in each._meta.parents.values() if link is not None)]
+            names.update(name for field in fields for name in (field.name, field.attname))
+        return names
+
+    @staticmethod
+    def composite_key_part_names(model):
+        """The name and attribute name of each part of a composite primary key, the model's or a parent's."""
+        names = set()
+        for each in (model, *model._meta.get_parent_list()):
+            key = each._meta.pk
+            if CompositePrimaryKey is not None and isinstance(key, CompositePrimaryKey):
+                names.update(name for part in key.fields for name in (part.name, part.attname))
+        return names
+
     def process_slug_kwargs(self):
         if 'pk' not in self.slug:
             self.process = processes.PROCESS_CREATE
@@ -239,7 +277,21 @@ class ModelFormModal(SingleObjectMixin, FormModal):
             field_dict = {}
             for f in fields:
                 field_dict[f.name.lower()] = f
+            key_names = self.primary_key_names(self.model, self.slug)
+            composite_parts = self.composite_key_part_names(self.model)
+            # noinspection PyProtectedMember
+            field_names = {f.attname: f.name for f in self.model._meta.concrete_fields}
             for i in self.slug:
+                if i in key_names:
+                    # A new object takes no key from the slug: one naming an existing row would make the save
+                    # update that row rather than add one. A key that is one of the form's fields still shows the
+                    # value, and the form checks that no row has it. The parts of a whole composite key are not
+                    # shown, as a form does not check a composite key.
+                    logger.debug("%s: the slug's %r would set a primary key, so a new object does not take it",
+                                 type(self).__name__, i)
+                    if i not in composite_parts:
+                        self.initial[field_names.get(i, i)] = self.slug[i]
+                    continue
                 if i in field_dict and field_dict[i].many_to_many:
                     self.initial[i] = [self.slug[i]]
                 else:
