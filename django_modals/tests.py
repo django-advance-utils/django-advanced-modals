@@ -16,6 +16,7 @@ from django import forms
 from django.contrib.auth.models import AnonymousUser, User
 from django.db import models
 from django.test import RequestFactory, SimpleTestCase
+from django.forms import modelform_factory
 from django.test.utils import isolate_apps
 from django.utils.safestring import mark_safe
 
@@ -124,7 +125,7 @@ class ANewObjectTakesNoKeyFromTheSlug(SimpleTestCase):
     key would make the save update that row rather than add one, so no key is taken from the slug."""
 
     @staticmethod
-    def made_from(model, **slug):
+    def modal_for(model, **slug):
         modal = ModelFormModal()
         modal.model = model
         modal.slug = slug
@@ -132,7 +133,11 @@ class ANewObjectTakesNoKeyFromTheSlug(SimpleTestCase):
         modal.request = RequestFactory().get('/')
         modal.request.user = AnonymousUser()
         modal.process_slug_kwargs()
-        return modal.object
+        return modal
+
+    @classmethod
+    def made_from(cls, model, **slug):
+        return cls.modal_for(model, **slug).object
 
     def test_the_models_key_is_not_taken(self):
         user = self.made_from(User, id='7', username='someone')
@@ -235,10 +240,70 @@ class ANewObjectTakesNoKeyFromTheSlug(SimpleTestCase):
             class Meta:
                 app_label = 'django_modals'
 
-        line = self.made_from(OrderLine, order_no='7', line_no='1', text='x')
+        modal = self.modal_for(OrderLine, order_no='7', line_no='1', text='x')
+        line = modal.object
 
         self.assertEqual((None, None, 'x'), (line.order_no, line.line_no, line.text))
+        # Nor are the parts shown in the form, which does not check a composite key: posted back, they would update
+        # the row.
+        self.assertFalse({'order_no', 'line_no'} & set(modal.initial))
 
         line = self.made_from(OrderLine, order_no='7', text='x')
 
         self.assertEqual(('7', None, 'x'), (line.order_no, line.line_no, line.text))
+
+    @skipIf(django.VERSION < (5, 2), 'composite primary keys are new in Django 5.2')
+    @isolate_apps('django_modals')
+    def test_a_composite_key_of_foreign_keys_named_by_attname(self):
+        class Order(models.Model):
+            class Meta:
+                app_label = 'django_modals'
+
+        class Product(models.Model):
+            class Meta:
+                app_label = 'django_modals'
+
+        class OrderProduct(models.Model):
+            pk = models.CompositePrimaryKey('order_id', 'product_id')
+            order = models.ForeignKey(Order, on_delete=models.CASCADE)
+            product = models.ForeignKey(Product, on_delete=models.CASCADE)
+
+            class Meta:
+                app_label = 'django_modals'
+
+        modal = self.modal_for(OrderProduct, order_id='7', product_id='1')
+
+        self.assertEqual((None, None), (modal.object.order_id, modal.object.product_id))
+        self.assertFalse({'order', 'order_id', 'product', 'product_id'} & set(modal.initial))
+
+        made = self.made_from(OrderProduct, order_id='7')
+
+        self.assertEqual(('7', None), (made.order_id, made.product_id))
+
+    @isolate_apps('django_modals')
+    def test_a_key_that_is_a_form_field_still_shows_the_slugs_value(self):
+        class Owner(models.Model):
+            class Meta:
+                app_label = 'django_modals'
+
+        class Coded(models.Model):
+            code = models.CharField(max_length=10, primary_key=True)
+            name = models.CharField(max_length=20)
+
+            class Meta:
+                app_label = 'django_modals'
+
+        class Profile(models.Model):
+            owner = models.OneToOneField(Owner, on_delete=models.CASCADE, primary_key=True)
+            name = models.CharField(max_length=20)
+
+            class Meta:
+                app_label = 'django_modals'
+
+        for model, key, field in ((Coded, 'code', 'code'), (Profile, 'owner_id', 'owner')):
+            with self.subTest(model=model.__name__, key=key):
+                modal = self.modal_for(model, **{key: 'K10', 'name': 'one'})
+                form = modelform_factory(model, fields=[field, 'name'])(instance=modal.object, initial=modal.initial)
+
+                self.assertNotEqual('K10', getattr(modal.object, model._meta.pk.attname))
+                self.assertEqual(('K10', 'one'), (form[field].value(), form['name'].value()))

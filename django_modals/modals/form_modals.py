@@ -224,7 +224,8 @@ class ModelFormModal(SingleObjectMixin, FormModal):
 
     @staticmethod
     def primary_key_names(model, slug=()):
-        """Every name in ``slug`` that would set a model's primary key, or a parent's.
+        """Every name that would set a model's primary key, or a parent's; a composite key's parts only when ``slug``
+        names all of them.
 
         That is ``pk``, and the name and attribute name of the key of the model and of each model it inherits from,
         with each link to a parent (a multi-table child's key is usually that link). A composite key's parts count
@@ -240,6 +241,16 @@ class ModelFormModal(SingleObjectMixin, FormModal):
                     names.update(name for part in parts for name in part)
             fields = [key, *(link for link in each._meta.parents.values() if link is not None)]
             names.update(name for field in fields for name in (field.name, field.attname))
+        return names
+
+    @staticmethod
+    def composite_key_part_names(model):
+        """The name and attribute name of each part of a composite primary key, the model's or a parent's."""
+        names = set()
+        for each in (model, *model._meta.get_parent_list()):
+            key = each._meta.pk
+            if CompositePrimaryKey is not None and isinstance(key, CompositePrimaryKey):
+                names.update(name for part in key.fields for name in (part.name, part.attname))
         return names
 
     def process_slug_kwargs(self):
@@ -267,12 +278,19 @@ class ModelFormModal(SingleObjectMixin, FormModal):
             for f in fields:
                 field_dict[f.name.lower()] = f
             key_names = self.primary_key_names(self.model, self.slug)
+            composite_parts = self.composite_key_part_names(self.model)
+            # noinspection PyProtectedMember
+            field_names = {f.attname: f.name for f in self.model._meta.concrete_fields}
             for i in self.slug:
                 if i in key_names:
                     # A new object takes no key from the slug: one naming an existing row would make the save
-                    # update that row rather than add one.
-                    logger.debug('%s: the slug value %r sets a primary key, so a new object does not take it',
+                    # update that row rather than add one. A key that is one of the form's fields still shows the
+                    # value, and the form checks that no row has it. A composite key's parts are not shown, as a
+                    # form does not check those.
+                    logger.debug("%s: the slug's %r would set a primary key, so a new object does not take it",
                                  type(self).__name__, i)
+                    if i not in composite_parts:
+                        self.initial[field_names.get(i, i)] = self.slug[i]
                     continue
                 if i in field_dict and field_dict[i].many_to_many:
                     self.initial[i] = [self.slug[i]]
