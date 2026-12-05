@@ -215,6 +215,16 @@ class ModelFormModal(SingleObjectMixin, FormModal):
             return self.model.query_filter(query, self.request, modal=self)
         return query
 
+    @staticmethod
+    def primary_key_names(model):
+        """Every name that sets a model's primary key: ``pk``, and the name and attribute name of the key of the model
+        and of each model it inherits from, with each link to a parent (a multi-table child's key is that link)."""
+        names = {'pk'}
+        for each in (model, *model._meta.get_parent_list()):
+            keys = [each._meta.pk, *(link for link in each._meta.parents.values() if link is not None)]
+            names.update(name for key in keys for name in (key.name, key.attname))
+        return names
+
     def process_slug_kwargs(self):
         if 'pk' not in self.slug:
             self.process = processes.PROCESS_CREATE
@@ -239,7 +249,12 @@ class ModelFormModal(SingleObjectMixin, FormModal):
             field_dict = {}
             for f in fields:
                 field_dict[f.name.lower()] = f
+            key_names = self.primary_key_names(self.model)
             for i in self.slug:
+                if i in key_names:
+                    # A new object takes no key from the slug: one naming an existing row would make the save
+                    # update that row rather than add one.
+                    continue
                 if i in field_dict and field_dict[i].many_to_many:
                     self.initial[i] = [self.slug[i]]
                 else:
