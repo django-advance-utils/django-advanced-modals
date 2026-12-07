@@ -403,18 +403,18 @@ if (typeof django_modal == 'undefined') {
         // show_modal marked the page busy for the request, and since ajax_helpers stopped listening to jQuery's
         // ajaxError nothing else clears that, so every later show_modal on the page returned at its busy check
         // with no request and no message. The page is freed first, then the user is told: without it the click
-        // looks as if it never registered.
+        // looks as if it never registered. An error status is named in the console line only: the number means
+        // nothing to the user.
         function show_modal_failed(url, jqXHR, textStatus) {
             ajax_helpers.set_ajax_busy(false, true);
             if (unloading || textStatus === 'abort') {
                 return;
             }
-            console.error('django_modal: ' + url + ' failed to open: ' + (jqXHR.status || textStatus));
+            console.error('django_modal: ' + url + ' failed to open: ' +
+                (jqXHR.status ? 'error ' + jqXHR.status : textStatus));
             var message;
             if (textStatus === 'timeout') {
                 message = 'This took too long to open. Please try again.';
-            } else if (jqXHR.status >= 400) {
-                message = 'Something went wrong opening this (error ' + jqXHR.status + '). Please try again.';
             } else if (jqXHR.status) {
                 message = 'Something went wrong opening this. Please try again.';
             } else {
@@ -442,7 +442,8 @@ if (typeof django_modal == 'undefined') {
         }
 
         // 'body' and 'commands' come after the server has answered, and 'timeout' and 'network' may:
-        // in each the form may well have been saved, so they never suggest sending it again.
+        // in each the form may well have been saved, so they never suggest sending it again. An error
+        // status is not named (the console line has it), apart from 413, which the user can act on.
         function post_failed_message(response, reason) {
             if (reason === 'commands' || reason === 'body') {
                 return 'The form was sent, but its answer could not be shown. Refresh the page to see where it stands.';
@@ -451,7 +452,7 @@ if (typeof django_modal == 'undefined') {
                 return 'The file is too large to upload.';
             }
             if (reason === 'status' && response) {
-                return 'The server could not take the form (error ' + response.status + '). Please try again.';
+                return 'The server could not take the form. Please try again.';
             }
             if (reason === 'timeout') {
                 return 'No answer came in time, so the form may or may not have been saved. ' +
@@ -537,8 +538,13 @@ if (typeof django_modal == 'undefined') {
             };
             post_holds.push(hold);
             var on_error = options.error;
+            var url = modalDiv.attr('data-url');
             return $.extend({}, options, {
                 error: function (response, reason) {
+                    // ajax_helpers logs nothing for a post that passes its own error, so the line with the
+                    // status is written here.
+                    console.error('django_modal: the form post to ' + url + ' failed: ' +
+                        (reason === 'status' && response ? 'error ' + response.status : reason));
                     hold.release();
                     bar.css('width', '0%').text('');
                     var message = $('<div class="modal-post-failed text-danger mt-1"></div>')
@@ -604,7 +610,9 @@ if (typeof django_modal == 'undefined') {
                 for (property in params) {
                     data[property] = params[property]
                 }
-                var ajax_data = {'data': data, url: modal_url}
+                // The caller's error and quiet go with the post, as post_data takes them below: without
+                // them a failed post here showed the default notice even to a caller that asked for none.
+                var ajax_data = {'data': data, url: modal_url, error: options.error, quiet: options.quiet}
                 ajax_helpers.post_json(ajax_data, timeout)
             } else {
                 data = new FormData(forms[0])
