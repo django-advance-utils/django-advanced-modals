@@ -68,10 +68,14 @@ class FormModalMixin(BaseModalMixin):
         super().__init__(*args, **kwargs)
 
     def button_make_edit(self, **_kwargs):
-        self.slug['modal'] = 'editdelete'
+        return self.draw_edit(processes.PROCESS_EDIT_DELETE)
+
+    def draw_edit(self, process):
+        """Redraw the modal as an edit in ``process``: edit, or edit-delete, which has a Delete button."""
+        self.slug['modal'] = 'editdelete' if process == processes.PROCESS_EDIT_DELETE else 'edit'
         new_slug = '-'.join([f'{k}-{v}' for k, v in self.slug.items()])
         self.request.method = 'GET'
-        self.process = processes.PROCESS_EDIT_DELETE
+        self.process = process
         self.request.path = reverse(self.request.resolver_match.url_name, kwargs={'slug': new_slug})
         return self.command_response('overwrite_modal',
                                      html=render_to_string(self.template_name, self.get_context_data()))
@@ -100,8 +104,25 @@ class FormModalMixin(BaseModalMixin):
         return kwargs
 
 
-class FormModal(FormModalMixin, TemplateResponseMixin, BaseFormView):
-    pass
+class FormPostCheck:
+    """Asks the modal whether to refuse a submitted form, before the form is read.
+
+    It sits just above ``BaseFormView``, so below ajax-helpers' ``post``, which answers button, select2 and ajax
+    calls itself. Only a form submission reaches it, and those calls work whatever the modal's mode.
+    """
+
+    def post(self, request, *args, **kwargs):
+        refused = self.refuse_form_post()
+        if refused is not None:
+            return refused
+        # noinspection PyUnresolvedReferences
+        return super().post(request, *args, **kwargs)
+
+
+class FormModal(FormModalMixin, TemplateResponseMixin, FormPostCheck, BaseFormView):
+
+    def refuse_form_post(self):
+        """A response refusing the submitted form, or None to read and save it. A plain form is always read."""
 
 
 
@@ -116,6 +137,8 @@ class ModelFormModal(SingleObjectMixin, FormModal):
     permission_edit = processes.PERMISSION_OFF
     permission_view = processes.PERMISSION_OFF
     permission_create = processes.PERMISSION_OFF
+    # The slug keys a new object takes, such as ('company_id',); None, the default, for every one.
+    slug_fields = None
 
     @staticmethod
     def formfield_callback(f, **kwargs):
@@ -177,6 +200,38 @@ class ModelFormModal(SingleObjectMixin, FormModal):
     def button_delete(self, **_kwargs):
         return self.confirm(self.delete_message, self.delete_title, button_function='confirm_delete',
                             button_group_type='yes_cancel', size='md')
+
+    def button_make_edit(self, **_kwargs):
+        # The edit form is shown only to a user who could save it, with a Delete button only where
+        # permission_delete allows one.
+        has_perm, process = self.get_process(self.request.user, processes.PROCESS_EDIT_DELETE)
+        if not has_perm or process not in (processes.PROCESS_EDIT, processes.PROCESS_EDIT_DELETE):
+            return self.modal_permission_denied()
+        return self.draw_edit(process)
+
+    def refuse_form_post(self):
+        """A response refusing the submitted form, or None to read and save it.
+
+        A view never saves. It is what an edit falls back to when ``permission_edit`` refuses it, as well as what
+        ``modal-view`` asks for, and its form is read-only only in the browser. An edit saves only for a user
+        ``permission_edit`` allows: the edit-delete process is granted by ``permission_delete``, and the delete
+        process shows the form's submit button too. An add saves only a new object.
+        """
+        if self.process in (processes.PROCESS_VIEW, processes.PROCESS_VIEW_EDIT):
+            reason = 'the modal is open to view'
+        elif self.process == processes.PROCESS_CREATE:
+            # noinspection PyProtectedMember
+            if self.object is None or self.object._state.adding:
+                return None
+            reason = 'the modal is open to add, and its object is already saved'
+        elif self.process in (processes.PROCESS_EDIT, processes.PROCESS_EDIT_DELETE, processes.PROCESS_DELETE):
+            if self.user_has_perm(self, self.request.user, processes.PROCESS_EDIT):
+                return None
+            reason = 'permission_edit does not allow the user to edit'
+        else:
+            return None
+        logger.warning('%s: a submitted form was not saved, as %s', type(self).__name__, reason)
+        return self.modal_permission_denied()
 
     @staticmethod
     def user_has_perm(cls_or_instance, user, process):
@@ -253,8 +308,13 @@ class ModelFormModal(SingleObjectMixin, FormModal):
                 names.update(name for part in key.fields for name in (part.name, part.attname))
         return names
 
+    def get_slug_fields(self):
+        """The slug keys a new object takes, or None for every one: ``slug_fields`` unless overridden."""
+        return self.slug_fields
+
     def process_slug_kwargs(self):
-        if 'pk' not in self.slug:
+        # The process follows the pk the object is read by, which a url can give as well as the slug.
+        if 'pk' not in self.kwargs:
             self.process = processes.PROCESS_CREATE
         elif 'modal' in self.slug:
             self.process = processes.modal_url_type[self.slug['modal']]
@@ -281,7 +341,13 @@ class ModelFormModal(SingleObjectMixin, FormModal):
             composite_parts = self.composite_key_part_names(self.model)
             # noinspection PyProtectedMember
             field_names = {f.attname: f.name for f in self.model._meta.concrete_fields}
+            slug_fields = self.get_slug_fields()
             for i in self.slug:
+                if slug_fields is not None and i not in slug_fields:
+                    # Not one the modal takes from the slug: it stays in self.slug for the modal's own code.
+                    logger.debug("%s: the slug's %r is not in slug_fields, so a new object does not take it",
+                                 type(self).__name__, i)
+                    continue
                 if i in key_names:
                     # A new object takes no key from the slug: one naming an existing row would make the save
                     # update that row rather than add one. A key that is one of the form's fields still shows the

@@ -209,6 +209,26 @@ has that number. A string key is saved as `''`, so every later add updates that 
 you have checked that no row has it, for example on `form.instance` in `form_valid` before saving. Each value not
 set is logged at debug level by `django_modals.modals.form_modals`.
 
+A new object takes every other key in the slug, whatever field it names, including one the form leaves out, which is
+saved with the slug's value. To limit that, list the keys an add url is meant to carry in `slug_fields`:
+
+```python
+class NoteModal(ModelFormModal):
+    model = Note
+    form_fields = ['text']
+    slug_fields = ('company_id',)
+```
+
+A key not listed is not set on the new object, nor shown in the form. It stays in `self.slug` for the modal's own
+code, and is logged at debug level. A key that is one of the form's fields is listed like any other, to have the
+slug fill it in. Override `get_slug_fields()` to decide per request. With `slug_fields` left as `None`, the default,
+a new object takes every key.
+
+A pk given by the url pattern itself, as in `path('note/<int:pk>/', NoteModal.as_view())`, opens the modal as an
+edit, as `pk-` in the slug does: titled as an edit, with a Delete button where `permission_delete` allows one, and
+checked against `permission_edit`. Up to 1.0.10 such a url opened the modal as an add, titled New, without a Delete
+button and checked against `permission_create`, while the save still updated that row.
+
 ```python
 urlpatterns = [
     path('modal/person/<slug:slug>/', PersonModal.as_view(), name='person_modal'),
@@ -262,6 +282,24 @@ class CompanyModal(ModelFormModal):
         return user.groups.filter(name='editors').exists()
 ```
 
+### What a submitted form may save
+
+A `ModelFormModal`'s process decides whether a submitted form is saved, as well as how the form is drawn. These are
+not saved:
+
+- a form submitted to a modal open to view (`PROCESS_VIEW` or `PROCESS_VIEW_EDIT`), whether the url asked for it
+  (`modal-view`) or an edit fell back to it because `permission_edit` refused the user;
+- a form submitted in edit, edit-delete or delete mode by a user `permission_edit` does not allow (edit-delete is
+  granted by `permission_delete`, so it is checked again);
+- a form submitted to an add whose object is already saved.
+
+Each is answered with `modal_permission_denied()` and logged at warning level, and `form_valid` is not called.
+Buttons, select2 searches and ajax calls are answered as before in every mode, and the view-edit modal's edit button
+(`button_make_edit`) opens the edit form only for a user who could save it, with a Delete button only where
+`permission_delete` allows one (up to 1.0.10 it always drew one, which deleted nothing where `permission_delete`
+refused it). Override `refuse_form_post()` to refuse a submitted form on other grounds. Up to 1.0.10 a form
+submitted in view mode was saved, though the browser drew it read-only.
+
 ### The project's permission check
 
 Before any of the above, `BaseModalMixin.dispatch` can ask the project. Name a function in
@@ -307,6 +345,7 @@ django-advanced-datatables read the same setting, each with a `kind` of its own.
 | `permission_edit` | constant | Edit permission |
 | `permission_view` | constant | View permission |
 | `permission_delete` | constant | Delete permission |
+| `slug_fields` | tuple or `None` | The slug keys a new object takes (default `None`: every key) |
 | `delete_message` | str | Confirmation message for delete |
 | `delete_title` | str | Title for delete confirmation |
 | `focus` | bool | Auto-focus first field (default `True`) |
