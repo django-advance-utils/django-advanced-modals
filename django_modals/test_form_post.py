@@ -4,6 +4,7 @@ A form is posted as the browser posts it: to the modal's url, over ajax, with th
 ``auth.User`` is only for a table the test database has; its fields stand for any model's.
 """
 
+import re
 from unittest import mock
 
 from django.contrib.auth.models import AnonymousUser, User
@@ -14,7 +15,6 @@ from django.test.utils import isolate_apps
 from django.urls import path
 
 from django_modals.modals import ModelFormModal
-from django_modals.modals.form_modals import FormModalMixin
 from django_modals.processes import (
     PERMISSION_DISABLE,
     PERMISSION_METHOD,
@@ -23,6 +23,7 @@ from django_modals.processes import (
     PROCESS_EDIT_DELETE,
     PROCESS_VIEW,
 )
+from django_modals.test_settings import INSTALLED_APPS
 
 LOGGER = 'django_modals.modals.form_modals'
 
@@ -92,6 +93,7 @@ urlpatterns = [
     path('no-edit-by-pk/<int:pk>/', NoEditModal.as_view(), name='no_edit_by_pk'),
     path('delete-not-edit/<str:slug>/', DeleteNotEditModal.as_view(), name='delete_not_edit'),
     path('delete-and-edit/<str:slug>/', DeleteAndEditModal.as_view(), name='delete_and_edit'),
+    path('delete-and-edit-by-pk/<int:pk>/', DeleteAndEditModal.as_view(), name='delete_and_edit_by_pk'),
     path('by-method/<str:slug>/', ByMethodModal.as_view(), name='by_method'),
     path('only-view/<str:slug>/', OnlyViewModal.as_view(), name='only_view'),
     path('add-over-a-row/<str:slug>/', AddOverARowModal.as_view(), name='add_over_a_row'),
@@ -203,22 +205,50 @@ class AUrlsOwnPkOpensTheModalAsAnEdit(ModalPostTestBase):
         self.assertRefused(f'/no-edit-by-pk/{self.user.pk}/', 'open to view')
 
 
+@override_settings(INSTALLED_APPS=[*INSTALLED_APPS, 'django_modals'])
 class TheEditButtonOpensTheEditFormOnlyToAUserWhoMayEdit(ModalPostTestBase):
-    EDIT_FORM = 'the edit form'
+    """The view-edit modal's Edit button, drawn with the package's own templates."""
 
     def press(self, url):
-        with mock.patch.object(FormModalMixin, 'button_make_edit', return_value=HttpResponse(self.EDIT_FORM)):
-            return self.post(url, button='make_edit')
+        return self.post(url, button='make_edit')
 
-    def test_a_user_who_may_edit_gets_it(self):
-        response = self.press(f'/name/pk-{self.user.pk}-modal-viewedit/')
+    def redrawn(self, url):
+        """The url the redrawn modal posts to, and whether it has a Delete button."""
+        html = self.press(url).json()[0]['html']
+        return re.search(r'data-url="([^"]+)"', html).group(1), 'modal-delete' in html
 
-        self.assertEqual(self.EDIT_FORM.encode(), response.content)
+    def test_a_user_who_may_edit_gets_it_without_delete_where_delete_is_not_allowed(self):
+        url, has_delete = self.redrawn(f'/name/pk-{self.user.pk}-modal-viewedit/')
+
+        self.assertEqual((f'/name/pk-{self.user.pk}-modal-edit/', False), (url, has_delete))
+        self.assertSaved(self.post_name(url))
+
+    def test_a_user_who_may_edit_and_delete_gets_delete_too(self):
+        url, has_delete = self.redrawn(f'/delete-and-edit/pk-{self.user.pk}-modal-viewedit/')
+
+        self.assertEqual((f'/delete-and-edit/pk-{self.user.pk}-modal-editdelete/', True), (url, has_delete))
+        self.assertSaved(self.post_name(url))
 
     def test_a_user_who_may_not_is_refused(self):
         for url in (f'/no-edit/pk-{self.user.pk}-modal-viewedit/', f'/only-view/pk-{self.user.pk}/'):
             with self.subTest(url=url):
                 self.assertEqual(b'refused', self.press(url).content)
+
+
+@override_settings(INSTALLED_APPS=[*INSTALLED_APPS, 'django_modals'])
+class AUrlsOwnPkIsDrawnAsAnEdit(ModalPostTestBase):
+    """Titled as an edit, with a Delete button only where ``permission_delete`` allows one."""
+
+    def draw(self, url):
+        html = self.client.get(url, HTTP_X_REQUESTED_WITH='XMLHttpRequest').content.decode()
+        title = re.search(r'class="modal-title[^"]*"[^>]*>\s*([^<]*?)\s*<', html).group(1)
+        return title, 'modal-delete' in html
+
+    def test_without_delete_where_delete_is_not_allowed(self):
+        self.assertEqual(('Edit User', False), self.draw(f'/name-by-pk/{self.user.pk}/'))
+
+    def test_with_delete_where_it_is_allowed(self):
+        self.assertEqual(('Edit User', True), self.draw(f'/delete-and-edit-by-pk/{self.user.pk}/'))
 
 
 class AnAddSavesOnlyTheSlugFieldsListed(ModalPostTestBase):

@@ -68,10 +68,14 @@ class FormModalMixin(BaseModalMixin):
         super().__init__(*args, **kwargs)
 
     def button_make_edit(self, **_kwargs):
-        self.slug['modal'] = 'editdelete'
+        return self.draw_edit(processes.PROCESS_EDIT_DELETE)
+
+    def draw_edit(self, process):
+        """Redraw the modal as an edit in ``process``: edit, or edit-delete, which has a Delete button."""
+        self.slug['modal'] = 'editdelete' if process == processes.PROCESS_EDIT_DELETE else 'edit'
         new_slug = '-'.join([f'{k}-{v}' for k, v in self.slug.items()])
         self.request.method = 'GET'
-        self.process = processes.PROCESS_EDIT_DELETE
+        self.process = process
         self.request.path = reverse(self.request.resolver_match.url_name, kwargs={'slug': new_slug})
         return self.command_response('overwrite_modal',
                                      html=render_to_string(self.template_name, self.get_context_data()))
@@ -197,12 +201,13 @@ class ModelFormModal(SingleObjectMixin, FormModal):
         return self.confirm(self.delete_message, self.delete_title, button_function='confirm_delete',
                             button_group_type='yes_cancel', size='md')
 
-    def button_make_edit(self, **kwargs):
-        # The edit form is shown only to a user who could save it.
+    def button_make_edit(self, **_kwargs):
+        # The edit form is shown only to a user who could save it, with a Delete button only where
+        # permission_delete allows one.
         has_perm, process = self.get_process(self.request.user, processes.PROCESS_EDIT_DELETE)
         if not has_perm or process not in (processes.PROCESS_EDIT, processes.PROCESS_EDIT_DELETE):
             return self.modal_permission_denied()
-        return super().button_make_edit(**kwargs)
+        return self.draw_edit(process)
 
     def refuse_form_post(self):
         """A response refusing the submitted form, or None to read and save it.

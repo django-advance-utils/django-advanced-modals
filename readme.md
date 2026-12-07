@@ -225,8 +225,9 @@ slug fill it in. Override `get_slug_fields()` to decide per request. With `slug_
 a new object takes every key.
 
 A pk given by the url pattern itself, as in `path('note/<int:pk>/', NoteModal.as_view())`, opens the modal as an
-edit, as `pk-` in the slug does, and is checked against `permission_edit`. Up to 1.0.10 such a url opened the modal
-as an add, checked against `permission_create`, while the save still updated that row.
+edit, as `pk-` in the slug does: titled as an edit, with a Delete button where `permission_delete` allows one, and
+checked against `permission_edit`. Up to 1.0.10 such a url opened the modal as an add, titled New, without a Delete
+button and checked against `permission_create`, while the save still updated that row.
 
 ```python
 urlpatterns = [
@@ -294,9 +295,10 @@ not saved:
 
 Each is answered with `modal_permission_denied()` and logged at warning level, and `form_valid` is not called.
 Buttons, select2 searches and ajax calls are answered as before in every mode, and the view-edit modal's edit button
-(`button_make_edit`) opens the edit form only for a user who could save it. Override `refuse_form_post()` to refuse
-a submitted form on other grounds. Up to 1.0.10 a form submitted in view mode was saved, though the browser drew it
-read-only.
+(`button_make_edit`) opens the edit form only for a user who could save it, with a Delete button only where
+`permission_delete` allows one (up to 1.0.10 it always drew one, which deleted nothing where `permission_delete`
+refused it). Override `refuse_form_post()` to refuse a submitted form on other grounds. Up to 1.0.10 a form
+submitted in view mode was saved, though the browser drew it read-only.
 
 ### The project's permission check
 
