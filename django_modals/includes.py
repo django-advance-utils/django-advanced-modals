@@ -37,8 +37,10 @@ class JQueryUI(SourceBase):
 
 
 class TinyMce(SourceBase):
-    static_path = 'django_modals/tinymce/'
-    js_filename = 'tinymce.min.js'
+    # TinyMCE 8.11.1, GPL-2.0-or-later (tinymce/license.md). tinymce_defaults.js sets license_key 'gpl' for
+    # every editor on the page.
+    static_path = 'django_modals/'
+    js_filename = ['tinymce/tinymce.min.js', 'tinymce_defaults.js']
     js_path = ''
 
 

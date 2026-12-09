@@ -505,6 +505,24 @@ def select2_owner(self, search, **kwargs):
     return [(p.pk, str(p)) for p in qs]
 ```
 
+### TinyMCE
+
+`django_modals.widgets.widgets.TinyMCE` is a textarea drawn as a TinyMCE editor. Include the editor
+with `{% lib_include 'TinyMce' module='django_modals.includes' %}`.
+
+The package bundles **TinyMCE 8.11.1**, which is licensed under the **GNU General Public License,
+version 2 or later**, not under this package's MIT licence (`django_modals/static/django_modals/tinymce/license.md`;
+the third-party notices are beside it in `notices.txt`). The include also loads `tinymce_defaults.js`, which
+sets `license_key: 'gpl'` for every editor on the page, agreeing to TinyMCE's open-source licence terms;
+TinyMCE 7 and later disable an editor that has no key. Serving the editor to a browser distributes it, so
+a project using this widget takes on the GPL's terms for TinyMCE, or needs a commercial licence from Tiny,
+whose key then goes in the editor's own init settings.
+
+Until 1.1.0 the package bundled TinyMCE 4.9.11 (LGPL-2.1). Settings written for 4 need changing for 8:
+`textcolor`, `contextmenu`, `paste` and the other plugins that became part of the editor are no longer
+listed in `plugins`, the toolbar's `styleselect`, `fontselect` and `fontsizeselect` became `styles`,
+`fontfamily` and `fontsize`, and a custom button is registered with `editor.ui.registry.addButton`.
+
 ---
 
 ## Template Tags

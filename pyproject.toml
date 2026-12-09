@@ -4,16 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "django-advanced-modals"
-version = "1.0.12"
+version = "1.1.0"
 authors = [{name = "Ian Jones", email = "ian@cobi.co.uk"}]
 maintainers = [{name = "Thomas Turner"}]
 description = "Django app to implement Bootstrap nested modals"
 readme = "readme.md"
 requires-python = ">=3.6"
-license = {text = "MIT"}
+license = {text = "MIT; bundles TinyMCE, which is GPL-2.0-or-later"}
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
+    "License :: OSI Approved :: GNU General Public License v2 or later (GPLv2+)",
     "Operating System :: OS Independent",
 ]
 dependencies = [
