@@ -5,13 +5,20 @@
     if (django_modal.active_modal_container_id() != 'modal-0'){
         modal_selector = '#' + django_modal.active_modal_container_id() + ' '
     }
+    // Only the editor on this textarea: tinymce.remove(selector) finds editors by id, and a page form and a
+    // modal (or two nested modals) can each have a field with this id.
     $( modal_selector + '[name={{ widget.name }}]').on('remove',function() {
-            tinymce.remove(modal_selector + '[name={{ widget.name }}]');
+        var editor = tinymce.get(this.id);
+        if (editor && editor.getElement() === this) {
+            editor.remove();
+        }
     })
     // A form drawn again (an invalid post) replaces the textarea without removing the editor that was on the
-    // old one, and TinyMCE skips a textarea whose id it still has an editor for.
-    {% if widget.attrs.id %}if (tinymce.get('{{ widget.attrs.id }}')) {
-        tinymce.get('{{ widget.attrs.id }}').remove();
+    // old one, and TinyMCE skips a textarea whose id it still has an editor for. Only an editor whose textarea
+    // has left the page is removed: one with the same id on a page form or an outer modal is still in use.
+    {% if widget.attrs.id %}var stale_editor = tinymce.get('{{ widget.attrs.id }}');
+    if (stale_editor && !document.body.contains(stale_editor.getElement())) {
+        stale_editor.remove();
     }{% endif %}
     tinymce.init({
         selector: modal_selector + '[name={{ widget.name }}]',

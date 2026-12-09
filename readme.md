@@ -512,7 +512,7 @@ with `{% lib_include 'TinyMce' module='django_modals.includes' %}`.
 
 **Licence.** The package bundles **TinyMCE 8.11.1**, which is licensed under the **GNU General Public
 License, version 2 or later**, not under this package's MIT licence (`django_modals/static/django_modals/tinymce/license.md`;
-the third-party notices are beside it in `notices.txt`). The bundled files are the minified build from the
+the third-party notices are beside it in `notices.txt`, and a copy of the licence is `LICENSE-TinyMCE.md`). The bundled files are the minified build from the
 `tinymce` package on npm, unchanged; their source is at https://github.com/tinymce/tinymce (tag `8.11.1`).
 The include also loads `tinymce_defaults.js`, which sets `license_key: 'gpl'` for every editor on the page,
 agreeing to TinyMCE's open-source licence terms; TinyMCE 7 and later disable an editor that has no key.
@@ -541,7 +541,7 @@ https://www.tiny.cloud/docs/tinymce/latest/migration-from-7x/). The ones most li
 - `theme: 'modern'` and `skin: 'lightgray'` are gone (the theme is `silver`, the skin `oxide` or
   `oxide-dark`), and so is the jQuery plugin (`jquery.tinymce`).
 - The toolbar's `styleselect`, `fontselect` and `fontsizeselect` became `styles`, `fontfamily` and
-  `fontsize`; there are no `cut`, `copy` or `paste` buttons.
+  `fontsize`.
 - A custom button is registered with `editor.ui.registry.addButton` (`onAction`, not `onclick`) and a menu
   with `addMenuButton`; the toolbar is drawn once, at init, so a button cannot be added afterwards.
 - Two settings change behaviour without an error: `readonly: 1` is ignored (use `readonly: true`), and
