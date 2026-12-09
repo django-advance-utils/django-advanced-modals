@@ -15,3 +15,15 @@ tinymce.overrideDefaults({
     // previous release's plugin files.
     cache_suffix: '?v=' + tinymce.majorVersion + '.' + tinymce.minorVersion
 });
+
+// TinyMCE draws its menus, colour picker and dialogs at the end of the page, outside any modal. A Bootstrap 4
+// modal takes focus back from anything outside it on focusin, so their fields could not be typed into inside a
+// modal (the colour picker's custom colour, a dialog's text boxes). Bootstrap listens through jQuery on the
+// document, so this is bound there too, now, before any modal opens, and stops the event reaching Bootstrap.
+if (window.jQuery) {
+    jQuery(document).on('focusin', function (e) {
+        if (jQuery(e.target).closest('.tox-tinymce-aux, .tox-dialog-wrap').length) {
+            e.stopImmediatePropagation();
+        }
+    });
+}

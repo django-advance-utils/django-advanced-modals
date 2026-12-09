@@ -2,12 +2,17 @@
 {% if widget.value %}{{ widget.value }}{% endif %}</textarea>
 <script>
     var modal_selector = ''
-    if (django_modal.active_modal_container_id != 'modal-0'){
+    if (django_modal.active_modal_container_id() != 'modal-0'){
         modal_selector = '#' + django_modal.active_modal_container_id() + ' '
     }
     $( modal_selector + '[name={{ widget.name }}]').on('remove',function() {
             tinymce.remove(modal_selector + '[name={{ widget.name }}]');
     })
+    // A form drawn again (an invalid post) replaces the textarea without removing the editor that was on the
+    // old one, and TinyMCE skips a textarea whose id it still has an editor for.
+    {% if widget.attrs.id %}if (tinymce.get('{{ widget.attrs.id }}')) {
+        tinymce.get('{{ widget.attrs.id }}').remove();
+    }{% endif %}
     tinymce.init({
         selector: modal_selector + '[name={{ widget.name }}]',
         menubar: false,
