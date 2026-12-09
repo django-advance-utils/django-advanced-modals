@@ -518,10 +518,16 @@ TinyMCE 7 and later disable an editor that has no key. Serving the editor to a b
 a project using this widget takes on the GPL's terms for TinyMCE, or needs a commercial licence from Tiny,
 whose key then goes in the editor's own init settings.
 
+The same file turns off the upgrade prompt and the "Build with TinyMCE" link, wraps toolbar buttons that do not
+fit onto another row (`toolbar_mode: 'wrap'`), and stamps the files TinyMCE loads for itself with its version
+(`cache_suffix`). An editor's own init settings override any of them.
+
 Until 1.1.0 the package bundled TinyMCE 4.9.11 (LGPL-2.1). Settings written for 4 need changing for 8:
 `textcolor`, `contextmenu`, `paste` and the other plugins that became part of the editor are no longer
 listed in `plugins`, the toolbar's `styleselect`, `fontselect` and `fontsizeselect` became `styles`,
-`fontfamily` and `fontsize`, and a custom button is registered with `editor.ui.registry.addButton`.
+`fontfamily` and `fontsize`, and a custom button is registered with `editor.ui.registry.addButton`. `height` is now the whole editor's,
+toolbar and status bar included, rather than the text area's. TinyMCE 6 removed `forced_root_block: ''`,
+so text is always kept in paragraphs.
 
 ---
 
