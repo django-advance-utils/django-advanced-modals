@@ -505,6 +505,54 @@ def select2_owner(self, search, **kwargs):
     return [(p.pk, str(p)) for p in qs]
 ```
 
+### TinyMCE
+
+`django_modals.widgets.widgets.TinyMCE` is a textarea drawn as a TinyMCE editor. Include the editor
+with `{% lib_include 'TinyMce' module='django_modals.includes' %}`.
+
+**Licence.** The package bundles **TinyMCE 8.11.1**, which is licensed under the **GNU General Public
+License, version 2 or later**, not under this package's MIT licence (`django_modals/static/django_modals/tinymce/license.md`;
+the third-party notices are beside it in `notices.txt`, and a copy of the licence is `LICENSE-TinyMCE.md`). The bundled files are the minified build from the
+`tinymce` package on npm, unchanged; their source is at https://github.com/tinymce/tinymce (tag `8.11.1`).
+The include also loads `tinymce_defaults.js`, which sets `license_key: 'gpl'` for every editor on the page,
+agreeing to TinyMCE's open-source licence terms; TinyMCE 7 and later disable an editor that has no key.
+Serving the editor to a browser distributes it, so a project using this widget takes on the GPL's terms for
+TinyMCE, or needs a commercial licence from Tiny. A commercial key goes in the editor's own init settings,
+and also needs Tiny's `licensekeymanager` plugin, which is not bundled: give it through `external_plugins`,
+or the editor is disabled.
+
+**Defaults.** `tinymce_defaults.js` also turns off the upgrade prompt and the "Build with TinyMCE" link,
+wraps toolbar buttons that do not fit onto another row (`toolbar_mode: 'wrap'`), and stamps the files
+TinyMCE loads for itself with its version (`cache_suffix`). An editor's own init settings override any of
+them. A project that sets defaults of its own with `tinymce.overrideDefaults` must spread
+`...tinymce.defaultOptions` into them, or it replaces these. It also stops a Bootstrap 4 modal taking focus
+back from TinyMCE's menus, colour picker and dialogs, which are drawn outside the modal.
+
+**Upgrading from 1.x.** Until 2.0.0 the package bundled TinyMCE 4.9.11 (LGPL-2.1). Settings written for 4
+need changing for 8; Tiny's migration guides cover each step
+(https://www.tiny.cloud/docs/tinymce/latest/migration-from-4x/,
+https://www.tiny.cloud/docs/tinymce/latest/migration-from-5x/,
+https://www.tiny.cloud/docs/tinymce/latest/migration-from-6x/,
+https://www.tiny.cloud/docs/tinymce/latest/migration-from-7x/). The ones most likely to matter:
+
+- Plugins that became part of the editor (`textcolor`, `colorpicker`, `contextmenu`, `paste`, `hr`, `print`,
+  `noneditable`, `tabfocus`, `textpattern`, `imagetools`, `spellchecker`, `toc`, `template`, `bbcode`,
+  `fullpage`, `legacyoutput`) are gone or paid; listing one in `plugins` makes the editor log an error.
+- `theme: 'modern'` and `skin: 'lightgray'` are gone (the theme is `silver`, the skin `oxide` or
+  `oxide-dark`), and so is the jQuery plugin (`jquery.tinymce`).
+- The toolbar's `styleselect`, `fontselect` and `fontsizeselect` became `styles`, `fontfamily` and
+  `fontsize`.
+- A custom button is registered with `editor.ui.registry.addButton` (`onAction`, not `onclick`) and a menu
+  with `addMenuButton`; the toolbar is drawn once, at init, so a button cannot be added afterwards.
+- Two settings change behaviour without an error: `readonly: 1` is ignored (use `readonly: true`), and
+  `forced_root_block: ''` was removed in 6, so text is always kept in paragraphs.
+- `editor.setMode(...)` is `editor.mode.set(...)`, `tinymce.editors` is `tinymce.get()`, and the editor's
+  classes are `.tox-*` rather than `.mce-*`.
+- `height` is now the whole editor's, toolbar and status bar included, rather than the text area's.
+
+Run `collectstatic --clear` (or remove the old `django_modals/tinymce/` from the static root) after
+upgrading: several of 4's files sat at the paths 8 uses.
+
 ---
 
 ## Template Tags

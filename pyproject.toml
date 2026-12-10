@@ -1,19 +1,21 @@
 [build-system]
-requires = ["setuptools>=61", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "django-advanced-modals"
-version = "1.0.12"
+version = "2.0.0"
 authors = [{name = "Ian Jones", email = "ian@cobi.co.uk"}]
 maintainers = [{name = "Thomas Turner"}]
 description = "Django app to implement Bootstrap nested modals"
 readme = "readme.md"
 requires-python = ">=3.6"
-license = {text = "MIT"}
+# The package is MIT; the TinyMCE it bundles is GPL-2.0-or-later.
+license = "MIT AND GPL-2.0-or-later"
+# LICENSE-TinyMCE.md is a copy of tinymce/license.md, where setuptools takes licence files from.
+license-files = ["LICENSE*"]
 classifiers = [
     "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
 ]
 dependencies = [
