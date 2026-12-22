@@ -5,11 +5,7 @@
 
     <script>
         (function () {
-            var data {% if widget.select_data %}= JSON.parse(`{{ widget.select_data }}`)
-                for (f of data) {
-                    f.text = decodeURI(f.text);
-                }
-            {% endif %}
+            var data{% if widget.select_data %} = {{ widget.select_data }}{% endif %};
             select2_widget.initselect2(
                 "{{ widget.attrs.id }}",
                 {{ widget.attrs.ajax|yesno:"true,false" }},

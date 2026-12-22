@@ -6,6 +6,19 @@ from django.utils.html import escape
 from django.utils.safestring import mark_safe
 
 
+# What could end a script element, or start a comment in one, written as javascript escapes, which read back the same.
+SCRIPT_SAFE = str.maketrans({'<': r'\u003c', '>': r'\u003e', '&': r'\u0026'})
+
+
+def script_json(data):
+    """``data`` as JSON to write into a ``<script>`` as the value it is: ``var data = {{ data }};``.
+
+    JSON is javascript, so it needs no quotes round it and no ``JSON.parse``, and nothing in one of its strings can
+    end the string or the script. Marked safe because it is for a script, where an HTML entity is not decoded.
+    """
+    return mark_safe(json.dumps(data).translate(SCRIPT_SAFE))
+
+
 def widget_attrs(widget):
     return ''.join([f' {n}' if v is True else f' {n}={v}' for n, v in widget['attrs'].items() if v is not False])
 
@@ -74,7 +87,7 @@ class Select2(ClearableMixin, SelectGroupMixin, Select):
         context = super().get_context(name, value, attrs)
         context['widget']['attrs']['style'] = add_width(context['widget']['attrs'].get('style', ''))
         if hasattr(self, 'select_data'):
-            context['widget']['select_data'] = mark_safe(json.dumps(self.select_data))
+            context['widget']['select_data'] = script_json(self.select_data)
         return context
 
 

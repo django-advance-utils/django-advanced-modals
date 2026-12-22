@@ -1,5 +1,4 @@
 from cProfile import label
-from urllib import parse
 from django.core.exceptions import ValidationError
 from django.forms.fields import CharField, MultipleChoiceField, ChoiceField
 
@@ -151,7 +150,7 @@ class PeopleField(ChoiceField):
             for value in self.model.objects.all():
                 self.widget.select_data.append({
                     'id': value.id,
-                    'text': parse.quote(self.select_str(value), safe='~@#$&()*!+=:;,.?/')
+                    'text': self.select_str(value)
                 })
 
     def prepare_value(self, value):
