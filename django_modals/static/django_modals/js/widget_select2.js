@@ -9,8 +9,9 @@ var select2_widget = function () {
             }
         }
         if (html_template === undefined) {
-            html_template = function html_template(text) {
-                return "<span>" + text.text + "</span>";
+            html_template = function html_template(item) {
+                // An item's text is drawn as text. Markup built on purpose comes beside it, as `html`.
+                return typeof item.html === 'string' ? $('<span>').html(item.html) : $('<span>').text(item.text);
             };
         }
         if (html_result_template === undefined) {

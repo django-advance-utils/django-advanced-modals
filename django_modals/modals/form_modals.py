@@ -383,9 +383,14 @@ class ModelFormModal(SingleObjectMixin, FormModal):
             choices = field.choices.queryset.filter(**query_filter)
         if page:
             choices = choices[page_len * (page - 1): page_len * page + 1]
-        if hasattr(field, 'select_str'):
-            # noinspection PyCallingNonCallable
-            results = [{'id': str(c.id), 'text': field.select_str(c)} for c in choices[:page_len]]
-        else:
-            results = [{'id': str(c.id), 'text': str(c)} for c in choices[:page_len]]
+        # A field may name its choices itself (select_str), and may draw them with markup (select_html, built with
+        # format_html). The name is drawn as text.
+        select_str = getattr(field, 'select_str', str)
+        select_html = getattr(field, 'select_html', None)
+        results = []
+        for choice in choices[:page_len]:
+            result = {'id': str(choice.id), 'text': select_str(choice)}
+            if select_html is not None:
+                result['html'] = select_html(choice)
+            results.append(result)
         return JsonResponse({'results': results, 'pagination': {'more': len(choices) > len(results)}})

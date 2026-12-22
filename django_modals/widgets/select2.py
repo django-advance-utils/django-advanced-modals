@@ -1,9 +1,10 @@
 import json
+from html import unescape
 from django.forms import Select, ChoiceField, TypedChoiceField, SelectMultiple, MultipleChoiceField
 from django.core.exceptions import ValidationError
 from django.http import JsonResponse
-from django.utils.html import escape
-from django.utils.safestring import mark_safe
+from django.utils.html import escape, strip_tags
+from django.utils.safestring import SafeData, mark_safe
 
 
 # What could end a script element, or start a comment in one, written as javascript escapes, which read back the same.
@@ -24,7 +25,20 @@ def widget_attrs(widget):
 
 
 def select2_ajax_result(results):
-    return JsonResponse({'results': [{'id': r[0], 'text': r[1]} for r in results]})
+    """The answer to a search. Each result is ``(id, text)``, or a dict of the item Select2 is to have.
+
+    The text is drawn as text. An item drawn with markup has it as ``html``, which is drawn as it is, so build that
+    with ``format_html``: ``{'id': 1, 'text': 'Oak, 20 mm', 'html': format_html('<b>{}</b>, 20 mm', 'Oak')}``.
+    """
+    return JsonResponse({'results': [r if isinstance(r, dict) else {'id': r[0], 'text': r[1]} for r in results]})
+
+
+def script_placeholder(placeholder):
+    """A placeholder as the widget's script hands it to Select2: text as text, and one marked safe as markup."""
+    if isinstance(placeholder, SafeData):
+        # `text` as well, for a select that draws no markup of its own, and for a multiple select's search box.
+        return script_json({'id': '', 'text': unescape(strip_tags(placeholder)).strip(), 'html': placeholder})
+    return script_json(str(placeholder or '-'))
 
 
 class SelectGroupMixin:
@@ -41,6 +55,7 @@ class SelectGroupMixin:
             if group_name:
                 options.append('</optgroup>')
         context['options_str'] = ''.join(options)
+        context['widget']['script_placeholder'] = script_placeholder(context['widget']['attrs'].get('placeholder'))
         return context
 
 
