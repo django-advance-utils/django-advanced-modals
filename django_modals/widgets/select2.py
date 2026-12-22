@@ -3,7 +3,7 @@ from html import unescape
 from django.forms import Select, ChoiceField, TypedChoiceField, SelectMultiple, MultipleChoiceField
 from django.core.exceptions import ValidationError
 from django.http import JsonResponse
-from django.utils.html import escape, strip_tags
+from django.utils.html import conditional_escape, escape, strip_tags
 from django.utils.safestring import SafeData, mark_safe
 
 
@@ -21,7 +21,9 @@ def script_json(data):
 
 
 def widget_attrs(widget):
-    return ''.join([f' {n}' if v is True else f' {n}={v}' for n, v in widget['attrs'].items() if v is not False])
+    """An option's attributes, as Django's own select writes them: True bare, False left out, the rest quoted."""
+    return ''.join([f' {n}' if v is True else f' {n}="{conditional_escape(v)}"'
+                    for n, v in widget['attrs'].items() if v is not False])
 
 
 def select2_ajax_result(results):
@@ -42,6 +44,8 @@ def script_placeholder(placeholder):
 
 
 class SelectGroupMixin:
+    """Writes the options, faster than Django's template does for a long list, and escaped as it escapes them: every
+    value, label, group name and attribute, unless it is marked safe."""
 
     def get_context(self, name, value, attrs):
         # noinspection PyUnresolvedReferences
@@ -49,12 +53,13 @@ class SelectGroupMixin:
         options = []
         for group_name, group_choices, group_index in context['widget']['optgroups']:
             if group_name:
-                options.append(f'<optgroup label="{group_name}">')
+                options.append(f'<optgroup label="{conditional_escape(group_name)}">')
             for option in group_choices:
-                options.append(f'<option value="{option["value"]}"{widget_attrs(option)}>{option["label"]}</option>')
+                options.append(f'<option value="{conditional_escape(option["value"])}"{widget_attrs(option)}>'
+                               f'{conditional_escape(option["label"])}</option>')
             if group_name:
                 options.append('</optgroup>')
-        context['options_str'] = ''.join(options)
+        context['options_str'] = mark_safe(''.join(options))
         context['widget']['script_placeholder'] = script_placeholder(context['widget']['attrs'].get('placeholder'))
         return context
 

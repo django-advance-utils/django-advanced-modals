@@ -12,7 +12,7 @@ import shutil
 import subprocess
 from html.parser import HTMLParser
 from pathlib import Path
-from unittest import skipUnless
+from unittest import mock, skipUnless
 
 from django import forms
 from django.contrib.auth.models import User
@@ -22,7 +22,7 @@ from django.utils.safestring import mark_safe
 
 from django_modals.modals import ModelFormModal
 from django_modals.test_settings import INSTALLED_APPS
-from django_modals.widgets.select2 import Select2, Select2Multiple, select2_ajax_result
+from django_modals.widgets.select2 import ModelSelect2ChoiceField, Select2, Select2Multiple, select2_ajax_result
 
 #: Names people type, and names that would be more than text if they were written to the page as they are.
 NAMES = [
@@ -49,7 +49,7 @@ class Page(HTMLParser):
 
     def __init__(self, markup):
         super().__init__()
-        self.tags, self.scripts = [], []
+        self.tags, self.scripts, self.groups, self.options = [], [], [], []
         self._open = None
         self.feed(markup)
         self.close()
@@ -57,6 +57,10 @@ class Page(HTMLParser):
     def handle_starttag(self, tag, attrs):
         self.tags.append(tag)
         self._open = tag
+        if tag == 'optgroup':
+            self.groups.append(dict(attrs)['label'])
+        elif tag == 'option':
+            self.options.append({**dict(attrs), 'text': ''})
 
     def handle_endtag(self, tag):
         self._open = None
@@ -64,10 +68,74 @@ class Page(HTMLParser):
     def handle_data(self, data):
         if self._open == 'script':
             self.scripts.append(data)
+        elif self._open == 'option':
+            self.options[-1]['text'] += data
 
 
 def rendered(widget, value=None, **attrs):
     return str(widget.render('pick', value, {'id': 'id_pick', **attrs}))
+
+
+class Noted:
+    """Gives each option an attribute, as a widget's ``create_option`` may."""
+
+    def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
+        option = super().create_option(name, value, label, selected, index, subindex, attrs)
+        option['attrs'].update({'data-note': str(label), 'data-off': False})
+        return option
+
+
+class NotedSelect2(Noted, Select2):
+    pass
+
+
+class NotedSelect2Multiple(Noted, Select2Multiple):
+    pass
+
+
+@override_settings(INSTALLED_APPS=[*INSTALLED_APPS, 'django_modals'])
+class AnOptionReadsBackAsItWasGiven(SimpleTestCase):
+    """Every value, label, group name and attribute is escaped, unless it is marked safe."""
+
+    WIDGETS = (NotedSelect2, NotedSelect2Multiple)
+
+    def test_a_plain_and_a_grouped_option(self):
+        for widget in self.WIDGETS:
+            for name in NAMES:
+                with self.subTest(widget=widget.__name__, name=name):
+                    page = Page(rendered(widget(choices=[(name, name), (name, [(f'{name} 2', name)])])))
+
+                    self.assertEqual(['select', 'option', 'optgroup', 'option', 'script'], page.tags)
+                    self.assertEqual([name], page.groups)
+                    self.assertEqual(
+                        [
+                            {'value': name, 'data-note': name, 'text': name},
+                            {'value': f'{name} 2', 'data-note': name, 'text': name},
+                        ],
+                        page.options,
+                    )
+
+    def test_the_chosen_option_is_still_chosen(self):
+        for widget, value in ((NotedSelect2, '3/4" "wide"'), (NotedSelect2Multiple, ['3/4" "wide"'])):
+            with self.subTest(widget=widget.__name__):
+                page = Page(rendered(widget(choices=[('1', 'One'), ('3/4" "wide"', 'Three')]), value=value))
+
+                self.assertEqual([False, True], ['selected' in option for option in page.options])
+
+    def test_a_label_marked_safe_is_markup(self):
+        label = format_html('Oak <small>{}</small>', '<20 mm>')
+
+        self.assertIn(
+            '<option value="1">Oak <small>&lt;20 mm&gt;</small></option>', rendered(Select2(choices=[('1', label)]))
+        )
+
+    def test_a_model_choice_is_escaped_once(self):
+        person = User(pk=1, username='Salt & <pepper>')
+        with mock.patch.object(User.objects, 'get', return_value=person):
+            form = type('PickForm', (forms.Form,), {'pick': ModelSelect2ChoiceField(model=User)})(initial={'pick': 1})
+            page = Page(str(form['pick']))
+
+        self.assertEqual(['Salt & <pepper>'], [option['text'] for option in page.options])
 
 
 @override_settings(INSTALLED_APPS=[*INSTALLED_APPS, 'django_modals'])
