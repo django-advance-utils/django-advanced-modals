@@ -35,11 +35,16 @@ def select2_ajax_result(results):
     return JsonResponse({'results': [r if isinstance(r, dict) else {'id': r[0], 'text': r[1]} for r in results]})
 
 
+def placeholder_text(placeholder):
+    """The words of a placeholder marked safe, without its markup."""
+    return unescape(strip_tags(placeholder)).strip()
+
+
 def script_placeholder(placeholder):
     """A placeholder as the widget's script hands it to Select2: text as text, and one marked safe as markup."""
     if isinstance(placeholder, SafeData):
         # `text` as well, for a select that draws no markup of its own, and for a multiple select's search box.
-        return script_json({'id': '', 'text': unescape(strip_tags(placeholder)).strip(), 'html': placeholder})
+        return script_json({'id': '', 'text': placeholder_text(placeholder), 'html': placeholder})
     return script_json(str(placeholder or '-'))
 
 
@@ -60,7 +65,11 @@ class SelectGroupMixin:
             if group_name:
                 options.append('</optgroup>')
         context['options_str'] = mark_safe(''.join(options))
-        context['widget']['script_placeholder'] = script_placeholder(context['widget']['attrs'].get('placeholder'))
+        attrs = context['widget']['attrs']
+        context['widget']['script_placeholder'] = script_placeholder(attrs.get('placeholder'))
+        if isinstance(attrs.get('placeholder'), SafeData):
+            # The select's tag has every attribute too, one marked safe as it is, where a quote in it ends it.
+            attrs['placeholder'] = placeholder_text(attrs['placeholder'])
         return context
 
 

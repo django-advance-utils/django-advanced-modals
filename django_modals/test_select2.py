@@ -50,6 +50,7 @@ class Page(HTMLParser):
     def __init__(self, markup):
         super().__init__()
         self.tags, self.scripts, self.groups, self.options = [], [], [], []
+        self.select = {}
         self._open = None
         self.feed(markup)
         self.close()
@@ -57,7 +58,9 @@ class Page(HTMLParser):
     def handle_starttag(self, tag, attrs):
         self.tags.append(tag)
         self._open = tag
-        if tag == 'optgroup':
+        if tag == 'select':
+            self.select = dict(attrs)
+        elif tag == 'optgroup':
             self.groups.append(dict(attrs)['label'])
         elif tag == 'option':
             self.options.append({**dict(attrs), 'text': ''})
@@ -262,6 +265,24 @@ class APlaceholderIsTextUnlessMarkedSafe(SimpleTestCase):
         icon = mark_safe("<i class='fas fa-search'></i> Find &amp; pick")
 
         self.assertEqual({'id': '', 'text': 'Find & pick', 'html': icon}, self.placeholder(placeholder=icon))
+
+    def test_markup_stays_out_of_the_select_tag(self):
+        # Django writes an attribute marked safe as it is, so a quote in it would end the attribute, and lose the id.
+        icon = mark_safe('<i class="fas fa-search"></i> Find &amp; "pick"')
+
+        for widget in (Select2, Select2Multiple):
+            with self.subTest(widget=widget.__name__):
+                page = Page(rendered(widget(attrs={'placeholder': icon})))
+
+                self.assertEqual(['select', 'script'], page.tags)
+                self.assertEqual(('id_pick', 'Find & "pick"'), (page.select.get('id'), page.select.get('placeholder')))
+                self.assertEqual(icon, self.placeholder(widget, placeholder=icon)['html'])
+
+    def test_text_in_the_select_tag_is_as_typed(self):
+        for name in NAMES:
+            with self.subTest(name=name):
+                select = Page(rendered(Select2(attrs={'placeholder': name}))).select
+                self.assertEqual(('id_pick', name), (select.get('id'), select.get('placeholder')))
 
     def test_without_one_it_is_a_dash(self):
         self.assertEqual('-', self.placeholder())
