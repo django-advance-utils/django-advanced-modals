@@ -479,7 +479,7 @@ class CompanyModal(ModelFormModal):
 ## Widgets
 
 ```python
-from django_modals.widgets.select2 import Select2, Select2Multiple
+from django_modals.widgets.select2 import Select2, Select2Multiple, select2_ajax_result
 from django_modals.widgets.colour_picker import ColourPickerWidget
 from django_modals.widgets.datepicker import JQueryDatepickerWidget
 from django_modals.widgets.month_picker import MonthPickerWidget
@@ -497,13 +497,34 @@ class CompanyModal(ModelFormModal):
     }
 ```
 
-**AJAX-powered Select2** — define a `select2_<fieldname>` method on the modal to filter results dynamically:
+**AJAX-powered Select2** — give the widget `attrs={'ajax': True}` and define a `select2_<fieldname>` method on the
+modal to answer each search:
 
 ```python
-def select2_owner(self, search, **kwargs):
-    qs = Person.objects.filter(name__icontains=search)
-    return [(p.pk, str(p)) for p in qs]
+def select2_owner(self, search=None, **kwargs):
+    qs = Person.objects.filter(name__icontains=search or '')
+    return select2_ajax_result([(p.pk, str(p)) for p in qs])
 ```
+
+**Items are text.** An item's `text` is drawn as text, whether it comes from a search, from the widget's
+`select_data` or from the chosen option. An item drawn with markup has it in a key of its own, `html`, beside the
+plain `text` that is searched and shown as a tooltip. `html` is drawn as it is, so build it with `format_html`:
+
+```python
+def person_item(person):
+    return {
+        'id': person.pk,
+        'text': f'{person.name}, {person.company}',
+        'html': format_html('<b>{}</b>, {}', person.name, person.company),
+    }
+
+widget.select_data = [person_item(person)]                       # items given with the page
+return select2_ajax_result([person_item(p) for p in qs])         # items from a search
+```
+
+A placeholder is text too, unless it is marked safe: `'placeholder': mark_safe('<i class="fas fa-search"></i> Search')`.
+A widget with an `html_template` or `html_result_template` of its own draws its items with that instead: build the
+element with `$('<span>').text(item.text)` rather than joining the text into a string of markup.
 
 ### TinyMCE
 

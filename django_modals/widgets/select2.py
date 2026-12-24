@@ -1,20 +1,56 @@
 import json
+from html import unescape
 from django.forms import Select, ChoiceField, TypedChoiceField, SelectMultiple, MultipleChoiceField
 from django.core.exceptions import ValidationError
 from django.http import JsonResponse
-from django.utils.html import escape
-from django.utils.safestring import mark_safe
+from django.utils.html import conditional_escape, escape, strip_tags
+from django.utils.safestring import SafeData, mark_safe
+
+
+# What could end a script element, or start a comment in one, written as javascript escapes, which read back the same.
+SCRIPT_SAFE = str.maketrans({'<': r'\u003c', '>': r'\u003e', '&': r'\u0026'})
+
+
+def script_json(data):
+    """``data`` as JSON to write into a ``<script>`` as the value it is: ``var data = {{ data }};``.
+
+    JSON is javascript, so it needs no quotes round it and no ``JSON.parse``, and nothing in one of its strings can
+    end the string or the script. Marked safe because it is for a script, where an HTML entity is not decoded.
+    """
+    return mark_safe(json.dumps(data).translate(SCRIPT_SAFE))
 
 
 def widget_attrs(widget):
-    return ''.join([f' {n}' if v is True else f' {n}={v}' for n, v in widget['attrs'].items() if v is not False])
+    """An option's attributes, as Django's own select writes them: True bare, False left out, the rest quoted."""
+    return ''.join([f' {n}' if v is True else f' {n}="{conditional_escape(v)}"'
+                    for n, v in widget['attrs'].items() if v is not False])
 
 
 def select2_ajax_result(results):
-    return JsonResponse({'results': [{'id': r[0], 'text': r[1]} for r in results]})
+    """The answer to a search. Each result is ``(id, text)``, or a dict of the item Select2 is to have.
+
+    The text is drawn as text. An item drawn with markup has it as ``html``, which is drawn as it is, so build that
+    with ``format_html``: ``{'id': 1, 'text': 'Oak, 20 mm', 'html': format_html('<b>{}</b>, 20 mm', 'Oak')}``.
+    """
+    return JsonResponse({'results': [r if isinstance(r, dict) else {'id': r[0], 'text': r[1]} for r in results]})
+
+
+def placeholder_text(placeholder):
+    """The words of a placeholder marked safe, without its markup."""
+    return unescape(strip_tags(placeholder)).strip()
+
+
+def script_placeholder(placeholder):
+    """A placeholder as the widget's script hands it to Select2: text as text, and one marked safe as markup."""
+    if isinstance(placeholder, SafeData):
+        # `text` as well, for a select that draws no markup of its own, and for a multiple select's search box.
+        return script_json({'id': '', 'text': placeholder_text(placeholder), 'html': placeholder})
+    return script_json(str(placeholder or '-'))
 
 
 class SelectGroupMixin:
+    """Writes the options, faster than Django's template does for a long list, and escaped as it escapes them: every
+    value, label, group name and attribute, unless it is marked safe."""
 
     def get_context(self, name, value, attrs):
         # noinspection PyUnresolvedReferences
@@ -22,12 +58,18 @@ class SelectGroupMixin:
         options = []
         for group_name, group_choices, group_index in context['widget']['optgroups']:
             if group_name:
-                options.append(f'<optgroup label="{group_name}">')
+                options.append(f'<optgroup label="{conditional_escape(group_name)}">')
             for option in group_choices:
-                options.append(f'<option value="{option["value"]}"{widget_attrs(option)}>{option["label"]}</option>')
+                options.append(f'<option value="{conditional_escape(option["value"])}"{widget_attrs(option)}>'
+                               f'{conditional_escape(option["label"])}</option>')
             if group_name:
                 options.append('</optgroup>')
-        context['options_str'] = ''.join(options)
+        context['options_str'] = mark_safe(''.join(options))
+        attrs = context['widget']['attrs']
+        context['widget']['script_placeholder'] = script_placeholder(attrs.get('placeholder'))
+        if isinstance(attrs.get('placeholder'), SafeData):
+            # The select's tag has every attribute too, one marked safe as it is, where a quote in it ends it.
+            attrs['placeholder'] = placeholder_text(attrs['placeholder'])
         return context
 
 
@@ -74,7 +116,7 @@ class Select2(ClearableMixin, SelectGroupMixin, Select):
         context = super().get_context(name, value, attrs)
         context['widget']['attrs']['style'] = add_width(context['widget']['attrs'].get('style', ''))
         if hasattr(self, 'select_data'):
-            context['widget']['select_data'] = mark_safe(json.dumps(self.select_data))
+            context['widget']['select_data'] = script_json(self.select_data)
         return context
 
 

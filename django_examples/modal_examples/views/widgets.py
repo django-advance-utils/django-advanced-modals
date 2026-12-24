@@ -1,7 +1,7 @@
 from cProfile import label
-from urllib import parse
 from django.core.exceptions import ValidationError
 from django.forms.fields import CharField, MultipleChoiceField, ChoiceField
+from django.utils.html import format_html
 
 from django_datatables.widgets import DataTableReorderWidget, DataTableWidget
 from django_datatables.datatables import DatatableView
@@ -108,8 +108,8 @@ class AjaxTagsCompanyForm(ModelFormModal):
     model = Tags
     form_fields = ['tag', 'company']
     widgets = {'company': Select2Multiple(attrs={'ajax': True,
-                                                 'html_template': """function(text) {return "<span>" + text.id + "</span>";}""",
-                                                 'html_result_template': """function(text) {return "<span>" + text.text + "</span>";}""",
+                                                 'html_template': """function(item) {return $("<span>").text(item.id);}""",
+                                                 'html_result_template': """function(item) {return $("<span>").text(item.text);}""",
                                                  })}
 
     def select2_company(self, **kwargs):
@@ -122,8 +122,8 @@ class AjaxTemplateForm(ModelFormModal):
                    'company']
     widgets = {'company': Select2Multiple(
         attrs={'ajax': True,
-               'html_template': """function(text) {return "<span>" + text.text + "</span>";}""",
-               'html_result_template': """function(text) {return "<span>" +  text.id + ": " +text.text + "</span>";}""",
+               'html_template': """function(item) {return $("<span>").text(item.text);}""",
+               'html_result_template': """function(item) {return $("<span>").text(item.id + ": " + item.text);}""",
                })}
 
     def select2_company(self, **kwargs):
@@ -147,29 +147,37 @@ class PeopleField(ChoiceField):
     def field_setup(self, field):
         self.model = field.related_model
         if not self.ajax:
-            self.widget.select_data = []
-            for value in self.model.objects.all():
-                self.widget.select_data.append({
-                    'id': value.id,
-                    'text': parse.quote(self.select_str(value), safe='~@#$&()*!+=:;,.?/')
-                })
+            self.widget.select_data = [self.select_item(value) for value in self.model.objects.all()]
 
     def prepare_value(self, value):
         if not value:
             self.choices = [('', '-')]
             return
-        self.choices = [(value, self.select_str(self.model.objects.get(pk=value)))]
+        selected = self.model.objects.get(pk=value)
+        self.choices = [(value, self.select_str(selected))]
+        if self.ajax:
+            # An option holds text alone, so the chosen one's button is given as select_data, beside its name.
+            self.widget.select_data = [self.select_item(selected)]
         return super().prepare_value(value)
 
     @staticmethod
     def select2_button(text, onclick, css_class):
-        return (f'<button onmousedown="arguments[0].stopPropagation()" '
-                f'onclick="arguments[0].preventDefault();{onclick}"'
-                f' class="btn btn-sm {css_class}">{text}</button>')
+        return format_html('<button onmousedown="arguments[0].stopPropagation()" '
+                           'onclick="arguments[0].preventDefault();{}"'
+                           ' class="btn btn-sm {}">{}</button>', onclick, css_class, text)
+
+    @staticmethod
+    def select_str(selected):
+        return selected.name
 
     @classmethod
-    def select_str(cls, selected):
-        return selected.name + cls.select2_button("EDIT", show_modal(cls.modal_name, selected.id), "btn-primary")
+    def select_html(cls, selected):
+        button = cls.select2_button("EDIT", show_modal(cls.modal_name, selected.id), "btn-primary")
+        return format_html('{}{}', selected.name, button)
+
+    @classmethod
+    def select_item(cls, selected):
+        return {'id': selected.id, 'text': cls.select_str(selected), 'html': cls.select_html(selected)}
 
     def clean(self, value):
         if value:
